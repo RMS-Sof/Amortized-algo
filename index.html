@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amortized Algorithms — Spreading the Cost</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,700;0,9..144,900;1,9..144,700&family=Fira+Code:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --cream:   #faf6ef;
+    --paper:   #f2ece0;
+    --ink:     #1c1814;
+    --ink-dim: #7a6e62;
+    --coral:   #d94f2b;
+    --coral-lt:#f07a58;
+    --coral-bg:#fdeae4;
+    --blue:    #2563a8;
+    --blue-lt: #4a90d9;
+    --blue-bg: #e8f0fa;
+    --sage:    #3d7a52;
+    --sage-bg: #e6f4ec;
+    --amber:   #b8880a;
+    --amber-bg:#fdf3d8;
+    --border:  #e0d8cc;
+    --shadow:  rgba(28,24,20,0.1);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--cream);
+    color: var(--ink);
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ── NOISE TEXTURE OVERLAY ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.6;
+  }
+
+  /* ── DECK ── */
+  .deck { position: relative; width: 100vw; height: 100vh; z-index: 1; }
+
+  .slide {
+    position: absolute; inset: 0;
+    display: flex;
+    flex-direction: column;
+    opacity: 0;
+    transform: translateY(30px) scale(0.98);
+    transition: opacity 0.5s cubic-bezier(.4,0,.2,1), transform 0.5s cubic-bezier(.4,0,.2,1);
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .slide.active {
+    opacity: 1; transform: translateY(0) scale(1);
+    pointer-events: auto;
+  }
+  .slide.exit {
+    opacity: 0; transform: translateY(-30px) scale(0.98);
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+
+  /* ══════════════════════════════
+     SLIDE 0 — TITLE
+  ══════════════════════════════ */
+  .s-title {
+    justify-content: center;
+    align-items: flex-start;
+    padding: 5vw 8vw;
+    background: var(--cream);
+  }
+  .s-title .geo-bg {
+    position: absolute;
+    right: 0; top: 0;
+    width: 45%;
+    height: 100%;
+    background: var(--coral);
+    clip-path: polygon(18% 0, 100% 0, 100% 100%, 0% 100%);
+    z-index: 0;
+  }
+  .s-title .geo-circ {
+    position: absolute;
+    right: 8%;
+    top: 50%;
+    transform: translateY(-50%);
+    width: min(32vw, 340px);
+    height: min(32vw, 340px);
+    border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.25);
+    z-index: 1;
+  }
+  .s-title .geo-circ::after {
+    content: '';
+    position: absolute;
+    inset: 14%;
+    border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.15);
+  }
+  .s-title-content { position: relative; z-index: 2; max-width: 52%; }
+  .overline {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.25em;
+    color: var(--coral);
+    text-transform: uppercase;
+    margin-bottom: 1.2rem;
+  }
+  .s-title h1 {
+    font-family: 'Fraunces', serif;
+    font-size: clamp(3rem, 5.5vw, 5.5rem);
+    font-weight: 900;
+    line-height: 1.0;
+    color: var(--ink);
+  }
+  .s-title h1 em {
+    font-style: italic;
+    color: var(--coral);
+  }
+  .title-divider {
+    width: 60px; height: 3px;
+    background: var(--ink);
+    margin: 2rem 0;
+  }
+  .s-title .subtitle {
+    font-family: 'DM Sans', sans-serif;
+    font-size: 1.05rem;
+    font-weight: 300;
+    color: var(--ink-dim);
+    line-height: 1.65;
+    max-width: 400px;
+  }
+  .s-title .pill-row {
+    display: flex; gap: 0.6rem; flex-wrap: wrap;
+    margin-top: 2.5rem;
+  }
+  .cpill {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    padding: 0.35rem 0.9rem;
+    border-radius: 999px;
+    border: 1.5px solid var(--ink);
+    color: var(--ink);
+    background: transparent;
+  }
+
+  /* WHITE TITLE TEXT ON CORAL side */
+  .s-title .white-label {
+    position: absolute;
+    right: 5%;
+    bottom: 12%;
+    z-index: 3;
+    text-align: right;
+  }
+  .s-title .white-label p {
+    font-family: 'Fraunces', serif;
+    font-style: italic;
+    font-size: clamp(1rem, 2vw, 1.5rem);
+    color: rgba(255,255,255,0.85);
+    line-height: 1.5;
+  }
+
+  /* ══════════════════════════════
+     CONTENT SLIDE SHELL
+  ══════════════════════════════ */
+  .s-content {
+    flex-direction: row;
+    height: 100vh;
+  }
+
+  /* Left: text column */
+  .col-text {
+    width: 46%;
+    padding: 3.5rem 3rem 3.5rem 5rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1.4rem;
+    border-right: 1.5px solid var(--border);
+    position: relative;
+    z-index: 1;
+  }
+  .col-text .slide-tag {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.62rem;
+    letter-spacing: 0.3em;
+    color: var(--coral);
+    text-transform: uppercase;
+  }
+  .col-text h2 {
+    font-family: 'Fraunces', serif;
+    font-size: clamp(1.6rem, 2.5vw, 2.4rem);
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--ink);
+  }
+  .col-text h2 em { font-style: italic; color: var(--coral); }
+
+  .analogy-box {
+    background: var(--coral-bg);
+    border-left: 3px solid var(--coral);
+    padding: 0.9rem 1rem;
+    border-radius: 0 6px 6px 0;
+  }
+  .analogy-box .alabel {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    color: var(--coral);
+    text-transform: uppercase;
+    margin-bottom: 0.35rem;
+  }
+  .analogy-box p {
+    font-size: 0.88rem;
+    line-height: 1.65;
+    color: var(--ink);
+    font-weight: 300;
+  }
+  .analogy-box p strong { font-weight: 500; color: var(--coral); }
+
+  .def-box {
+    background: var(--blue-bg);
+    border-left: 3px solid var(--blue);
+    padding: 0.9rem 1rem;
+    border-radius: 0 6px 6px 0;
+  }
+  .def-box .dlabel {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    color: var(--blue);
+    text-transform: uppercase;
+    margin-bottom: 0.35rem;
+  }
+  .def-box p {
+    font-size: 0.85rem;
+    line-height: 1.65;
+    color: var(--ink);
+    font-weight: 300;
+  }
+  .def-box p strong { font-weight: 500; color: var(--blue); }
+  .def-box code {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.8rem;
+    background: rgba(37,99,168,0.1);
+    padding: 0.1rem 0.3rem;
+    border-radius: 3px;
+    color: var(--blue);
+  }
+
+  .app-box {
+    background: var(--sage-bg);
+    border-left: 3px solid var(--sage);
+    padding: 0.9rem 1rem;
+    border-radius: 0 6px 6px 0;
+  }
+  .app-box .aplabel {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    color: var(--sage);
+    text-transform: uppercase;
+    margin-bottom: 0.35rem;
+  }
+  .app-box p {
+    font-size: 0.85rem;
+    line-height: 1.65;
+    color: var(--ink);
+    font-weight: 300;
+  }
+  .app-box p strong { font-weight: 500; color: var(--sage); }
+
+  /* Right: visual column */
+  .col-visual {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+    position: relative;
+    background: var(--paper);
+  }
+  .col-visual .vis-label {
+    position: absolute;
+    top: 1.5rem; left: 2rem;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    color: var(--ink-dim);
+    text-transform: uppercase;
+  }
+
+  /* ══════════════════════════════
+     SLIDE 5 — SUMMARY / RECAP
+  ══════════════════════════════ */
+  .s-summary {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 3rem 6vw;
+    gap: 0;
+  }
+  .s-summary h2 {
+    font-family: 'Fraunces', serif;
+    font-size: clamp(1.8rem, 3vw, 2.8rem);
+    font-weight: 900;
+    text-align: center;
+    margin-bottom: 0.5rem;
+  }
+  .s-summary h2 em { font-style: italic; color: var(--coral); }
+  .s-summary .sub {
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.85rem;
+    color: var(--ink-dim);
+    text-align: center;
+    margin-bottom: 2.5rem;
+  }
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+    width: 100%;
+    max-width: 1000px;
+  }
+  .sum-card {
+    background: white;
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    padding: 1.2rem 1.3rem;
+    position: relative;
+    overflow: hidden;
+  }
+  .sum-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+  }
+  .sum-card.c1::before { background: var(--coral); }
+  .sum-card.c2::before { background: var(--blue); }
+  .sum-card.c3::before { background: var(--sage); }
+  .sum-card.c4::before { background: var(--amber); }
+  .sum-card.c5::before { background: #9b59b6; }
+  .sum-card .cn {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    color: var(--ink-dim);
+    text-transform: uppercase;
+    margin-bottom: 0.5rem;
+  }
+  .sum-card h3 {
+    font-family: 'Fraunces', serif;
+    font-size: 1.1rem;
+    font-weight: 700;
+    margin-bottom: 0.4rem;
+    color: var(--ink);
+  }
+  .sum-card p {
+    font-size: 0.78rem;
+    line-height: 1.6;
+    color: var(--ink-dim);
+    font-weight: 300;
+  }
+  .sum-card .sc-tag {
+    display: inline-block;
+    margin-top: 0.6rem;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.6rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--ink-dim);
+  }
+
+  /* ══════════════════════════════
+     NAVIGATION
+  ══════════════════════════════ */
+  .nav {
+    position: fixed;
+    bottom: 1.8rem;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex; align-items: center; gap: 0.8rem;
+    z-index: 100;
+  }
+  .nav-btn {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 0.15em;
+    padding: 0.5rem 1.1rem;
+    background: var(--ink);
+    border: none;
+    color: var(--cream);
+    cursor: pointer;
+    text-transform: uppercase;
+    border-radius: 3px;
+    transition: all 0.2s;
+  }
+  .nav-btn:hover { background: var(--coral); }
+  .nav-btn:disabled { opacity: 0.25; cursor: default; background: var(--ink); }
+
+  .nav-dots { display: flex; gap: 0.4rem; align-items: center; }
+  .nav-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--border);
+    border: 1.5px solid var(--ink-dim);
+    cursor: pointer;
+    transition: all 0.25s;
+  }
+  .nav-dot.active {
+    background: var(--coral);
+    border-color: var(--coral);
+    width: 20px; border-radius: 3px;
+  }
+
+  .slide-counter {
+    position: fixed; top: 1.5rem; left: 2rem;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.62rem; color: var(--ink-dim);
+    letter-spacing: 0.2em; z-index: 100;
+  }
+  .kbd-hint {
+    position: fixed; top: 1.5rem; right: 2rem;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.58rem; color: var(--ink-dim);
+    letter-spacing: 0.08em; z-index: 100;
+  }
+  .kbd-hint span {
+    border: 1px solid var(--border);
+    padding: 0.12rem 0.4rem;
+    border-radius: 2px;
+    margin: 0 0.1rem;
+    background: white;
+  }
+
+  /* ══════════════════════════════
+     ANIMATIONS
+  ══════════════════════════════ */
+  @keyframes fillBar {
+    from { width: 0; }
+    to   { width: var(--w); }
+  }
+  @keyframes popIn {
+    0%   { transform: scale(0); opacity: 0; }
+    70%  { transform: scale(1.1); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes slideUp {
+    from { transform: translateY(20px); opacity: 0; }
+    to   { transform: translateY(0); opacity: 1; }
+  }
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+  }
+  @keyframes bounce-y {
+    0%, 100% { transform: translateY(0); }
+    50%       { transform: translateY(-6px); }
+  }
+  @keyframes pulse {
+    0%,100% { opacity: 1; }
+    50%      { opacity: 0.5; }
+  }
+  @keyframes draw {
+    from { stroke-dashoffset: 1000; }
+    to   { stroke-dashoffset: 0; }
+  }
+</style>
+</head>
+<body>
+
+<div class="slide-counter" id="counter">01 / 05</div>
+<div class="kbd-hint"><span>←</span><span>→</span> navigate</div>
+
+<div class="deck" id="deck">
+
+<!-- ═══════════════════════════════════════════════════
+     SLIDE 0 — TITLE
+═══════════════════════════════════════════════════ -->
+<div class="slide s-title active" data-index="0">
+  <div class="geo-bg"></div>
+  <div class="geo-circ"></div>
+  <div class="s-title-content">
+    <div class="overline">// Algorithm Analysis</div>
+    <h1>Amortized<br><em>Algorithms</em></h1>
+    <div class="title-divider"></div>
+    <p class="subtitle">Why a single expensive operation doesn't ruin everything — and how spreading costs over time changes the whole picture.</p>
+    <div class="pill-row">
+      <span class="cpill">Dynamic Arrays</span>
+      <span class="cpill">Union-Find</span>
+      <span class="cpill">Hash Tables</span>
+      <span class="cpill">Splay Trees</span>
+    </div>
+  </div>
+  <div class="white-label">
+    <p>"An expensive operation now<br>means cheap ones later."</p>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     SLIDE 1 — WHAT IS AMORTIZED ANALYSIS?
+═══════════════════════════════════════════════════ -->
+<div class="slide s-content" data-index="1">
+  <div class="col-text">
+    <div class="slide-tag">// Slide 01 · The Core Idea</div>
+    <h2>Paying in<br><em>Installments</em></h2>
+
+    <div class="analogy-box">
+      <div class="alabel">🏠 Analogy — Home Maintenance</div>
+      <p>You replace your roof every <strong>20 years for ₹2,00,000</strong>. That's not "₹2,00,000 this year" — it's <strong>₹10,000/year</strong> spread out. Amortized analysis does the same: spreads the cost of rare expensive operations over the many cheap ones surrounding them.</p>
+    </div>
+
+    <div class="def-box">
+      <div class="dlabel">📐 Formal Definition</div>
+      <p>Amortized cost per operation = <code>Total cost of n ops / n</code>. Even if one operation costs <strong>O(n)</strong>, if the sequence of n operations costs <strong>O(n)</strong> total, each operation is <strong>O(1) amortized</strong>.</p>
+    </div>
+
+    <div class="app-box">
+      <div class="aplabel">⚙️ Three Methods</div>
+      <p><strong>Aggregate:</strong> total cost ÷ n ops.<br>
+         <strong>Accounting:</strong> charge extra "credit" upfront.<br>
+         <strong>Potential:</strong> define stored energy in the structure.</p>
+    </div>
+  </div>
+
+  <div class="col-visual" id="vis1">
+    <div class="vis-label">// Cost per operation over time</div>
+    <!-- Bar chart animation: most ops cost 1, occasional cost n -->
+    <svg id="chart1" viewBox="0 0 400 280" style="width:100%;max-width:420px">
+      <!-- Grid lines -->
+      <line x1="40" y1="20" x2="40" y2="220" stroke="#e0d8cc" stroke-width="1"/>
+      <line x1="40" y1="220" x2="390" y2="220" stroke="#e0d8cc" stroke-width="1"/>
+      <line x1="40" y1="120" x2="390" y2="120" stroke="#e0d8cc" stroke-width="0.5" stroke-dasharray="4 4"/>
+      <line x1="40" y1="70"  x2="390" y2="70"  stroke="#e0d8cc" stroke-width="0.5" stroke-dasharray="4 4"/>
+
+      <!-- Y labels -->
+      <text x="34" y="224" text-anchor="end" font-family="Fira Code" font-size="9" fill="#7a6e62">0</text>
+      <text x="34" y="124" text-anchor="end" font-family="Fira Code" font-size="9" fill="#7a6e62">n/2</text>
+      <text x="34" y="74"  text-anchor="end" font-family="Fira Code" font-size="9" fill="#7a6e62">n</text>
+      <text x="34" y="20"  text-anchor="end" font-family="Fira Code" font-size="9" fill="#7a6e62"></text>
+
+      <!-- Bars: ops 1-12. Ops 4 and 10 are expensive (resize) -->
+      <!-- op1 cost 1 -->
+      <rect class="bar" x="52"  y="212" width="18" height="8"   fill="#3d7a52" rx="2" style="animation: slideUp 0.3s 0.1s both"/>
+      <rect class="bar" x="76"  y="212" width="18" height="8"   fill="#3d7a52" rx="2" style="animation: slideUp 0.3s 0.15s both"/>
+      <rect class="bar" x="100" y="212" width="18" height="8"   fill="#3d7a52" rx="2" style="animation: slideUp 0.3s 0.2s both"/>
+      <!-- op4: expensive! resize -->
+      <rect class="bar" x="124" y="70"  width="18" height="150" fill="#d94f2b" rx="2" style="animation: slideUp 0.5s 0.25s both"/>
+      <rect class="bar" x="148" y="212" width="18" height="8"   fill="#3d7a52" rx="2" style="animation: slideUp 0.3s 0.3s both"/>
+      <rect class="bar" x="172" y="212" width="18" height="8"   fill="#3d7a52" rx="2" style="animation: slideUp 0.3s 0.35s both"/>
+      <rect class="bar" x="196" y="212" width="18" height="8"   fill="#3d7a52" rx="2" style="animation: slideUp 0.3s 0.4s both"/>
+      <rect class="bar" x="220" y="212" width="18" height="8"   fill="#3d7a52" rx="2" style="animation: slideUp 0.3s 0.45s both"/>
+      <!-- op9: mid expensive -->
+      <rect class="bar" x="244" y="120" width="18" height="100" fill="#b8880a" rx="2" style="animation: slideUp 0.4s 0.5s both"/>
+      <rect class="bar" x="268" y="212" width="18" height="8"   fill="#3d7a52" rx="2" style="animation: slideUp 0.3s 0.55s both"/>
+      <rect class="bar" x="292" y="212" width="18" height="8"   fill="#3d7a52" rx="2" style="animation: slideUp 0.3s 0.6s both"/>
+      <!-- op12: expensive again -->
+      <rect class="bar" x="316" y="70"  width="18" height="150" fill="#d94f2b" rx="2" style="animation: slideUp 0.5s 0.65s both"/>
+      <rect class="bar" x="340" y="212" width="18" height="8"   fill="#3d7a52" rx="2" style="animation: slideUp 0.3s 0.7s both"/>
+      <rect class="bar" x="364" y="212" width="18" height="8"   fill="#3d7a52" rx="2" style="animation: slideUp 0.3s 0.75s both"/>
+
+      <!-- Amortized average line -->
+      <line x1="40" y1="205" x2="390" y2="205" stroke="#2563a8" stroke-width="1.5" stroke-dasharray="6 3" style="animation: draw 1s 0.8s both; stroke-dashoffset: 1000"/>
+      <text x="392" y="208" font-family="Fira Code" font-size="9" fill="#2563a8">O(1) avg</text>
+
+      <!-- Legend -->
+      <rect x="52" y="248" width="12" height="12" fill="#3d7a52" rx="2"/>
+      <text x="68" y="258" font-family="DM Sans" font-size="10" fill="#1c1814">Cheap op O(1)</text>
+      <rect x="160" y="248" width="12" height="12" fill="#d94f2b" rx="2"/>
+      <text x="176" y="258" font-family="DM Sans" font-size="10" fill="#1c1814">Expensive op O(n)</text>
+      <line x1="280" y1="253" x2="296" y2="253" stroke="#2563a8" stroke-width="1.5" stroke-dasharray="4 2"/>
+      <text x="300" y="257" font-family="DM Sans" font-size="10" fill="#1c1814">Amortized</text>
+    </svg>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     SLIDE 2 — DYNAMIC ARRAY
+═══════════════════════════════════════════════════ -->
+<div class="slide s-content" data-index="2">
+  <div class="col-text">
+    <div class="slide-tag">// Slide 02 · Dynamic Array / ArrayList</div>
+    <h2>The Moving<br><em>Truck Analogy</em></h2>
+
+    <div class="analogy-box">
+      <div class="alabel">🚚 Analogy — Renting a Bigger Truck</div>
+      <p>You're moving boxes into a truck. When it's full, you <strong>rent a truck twice as big</strong> and move everything over. This is painful — but you only do it <strong>log n times total</strong>. Each individual box still effectively cost you <strong>O(1)</strong> to move when averaged out.</p>
+    </div>
+
+    <div class="def-box">
+      <div class="dlabel">📐 How It Works</div>
+      <p>When a dynamic array is full, allocate <strong>2× capacity</strong> and copy all n elements — cost O(n). But after doubling from size k, you need <strong>k more inserts</strong> before the next copy. Total cost for n inserts: <code>n + n/2 + n/4 + … = 2n = O(n)</code>. So each insert is <strong>O(1) amortized</strong>.</p>
+    </div>
+
+    <div class="app-box">
+      <div class="aplabel">🌍 Real-World Use</div>
+      <p><strong>Python list.append()</strong>, <strong>Java ArrayList</strong>, <strong>C++ std::vector</strong>, <strong>JavaScript Array</strong> — all use this exact doubling strategy. You push millions of items with O(1) amortized cost per push, regardless of internal resizes.</p>
+    </div>
+  </div>
+
+  <div class="col-visual">
+    <div class="vis-label">// Dynamic array doubling — interactive</div>
+    <div style="width:100%;max-width:430px">
+      <!-- Array visualization -->
+      <div id="arrayVis" style="display:flex;gap:4px;margin-bottom:1rem;min-height:48px;align-items:flex-end;flex-wrap:wrap"></div>
+      <div style="display:flex;justify-content:space-between;margin-bottom:0.5rem">
+        <span style="font-family:'Fira Code',monospace;font-size:0.7rem;color:var(--ink-dim)">
+          Size: <span id="arrSize">0</span> / Capacity: <span id="arrCap">4</span>
+        </span>
+        <span style="font-family:'Fira Code',monospace;font-size:0.7rem;color:var(--coral)">
+          Copies: <span id="arrCopies">0</span>
+        </span>
+      </div>
+      <!-- Cost bars -->
+      <div style="background:white;border:1.5px solid var(--border);border-radius:6px;padding:0.8rem;margin-bottom:1rem">
+        <div style="font-family:'Fira Code',monospace;font-size:0.6rem;color:var(--ink-dim);margin-bottom:0.5rem;letter-spacing:0.15em">COST PER INSERT</div>
+        <div id="costBars" style="display:flex;gap:3px;align-items:flex-end;height:60px"></div>
+      </div>
+      <div style="display:flex;gap:0.75rem;justify-content:center">
+        <button onclick="pushItem()" style="font-family:'Fira Code',monospace;font-size:0.72rem;padding:0.55rem 1.4rem;background:var(--coral);color:white;border:none;border-radius:4px;cursor:pointer;letter-spacing:0.1em">+ PUSH</button>
+        <button onclick="resetArray()" style="font-family:'Fira Code',monospace;font-size:0.72rem;padding:0.55rem 1.4rem;background:var(--ink);color:white;border:none;border-radius:4px;cursor:pointer;letter-spacing:0.1em">RESET</button>
+      </div>
+      <div style="margin-top:0.8rem;text-align:center;font-family:'Fira Code',monospace;font-size:0.65rem;color:var(--ink-dim)" id="arrMsg">Click PUSH to add elements →</div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     SLIDE 3 — UNION-FIND
+═══════════════════════════════════════════════════ -->
+<div class="slide s-content" data-index="3">
+  <div class="col-text">
+    <div class="slide-tag">// Slide 03 · Union-Find (Disjoint Sets)</div>
+    <h2>The <em>Family Tree</em><br>Shortcut</h2>
+
+    <div class="analogy-box">
+      <div class="alabel">👨‍👩‍👧 Analogy — Finding the Family Elder</div>
+      <p>To know if two people share a family, you ask each one: <em>"Who's your elder?"</em> and climb up the chain. The first time is slow — but you <strong>remember the shortcut</strong> (path compression). Next time you go straight to the top. Over many queries, each lookup costs nearly <strong>O(1)</strong>.</p>
+    </div>
+
+    <div class="def-box">
+      <div class="dlabel">📐 Path Compression + Union by Rank</div>
+      <p>After finding the root, <strong>flatten the tree</strong> so all nodes point directly to root. Combined with <strong>union by rank</strong>, the amortized cost per operation is <code>O(α(n))</code> — the inverse Ackermann function, effectively <strong>constant for any realistic n</strong>.</p>
+    </div>
+
+    <div class="app-box">
+      <div class="aplabel">🌍 Real-World Use</div>
+      <p><strong>Kruskal's MST algorithm</strong> uses Union-Find at its core. Also used in: network connectivity checks, image segmentation (pixel clusters), social network components, and Hindley-Milner <strong>type inference</strong> in compilers (Haskell, OCaml).</p>
+    </div>
+  </div>
+
+  <div class="col-visual">
+    <div class="vis-label">// Path compression — before &amp; after</div>
+    <svg viewBox="0 0 400 300" style="width:100%;max-width:430px">
+      <!-- BEFORE label -->
+      <text x="90" y="18" text-anchor="middle" font-family="Fira Code" font-size="10" fill="#7a6e62" letter-spacing="0.15em">BEFORE</text>
+      <text x="90" y="30" text-anchor="middle" font-family="DM Sans" font-size="9" fill="#d94f2b">4 hops to root</text>
+
+      <!-- Before tree: chain -->
+      <circle cx="90" cy="55"  r="16" fill="white" stroke="#d94f2b" stroke-width="1.5"/>
+      <text x="90" y="59" text-anchor="middle" font-family="Fira Code" font-size="10" fill="#d94f2b">A</text>
+      <line x1="90" y1="71" x2="90" y2="89" stroke="#d94f2b" stroke-width="1.5" marker-end="url(#arrow-red)"/>
+      <circle cx="90" cy="105" r="16" fill="white" stroke="#d94f2b" stroke-width="1.5"/>
+      <text x="90" y="109" text-anchor="middle" font-family="Fira Code" font-size="10" fill="#d94f2b">B</text>
+      <line x1="90" y1="121" x2="90" y2="139" stroke="#d94f2b" stroke-width="1.5" marker-end="url(#arrow-red)"/>
+      <circle cx="90" cy="155" r="16" fill="white" stroke="#d94f2b" stroke-width="1.5"/>
+      <text x="90" y="159" text-anchor="middle" font-family="Fira Code" font-size="10" fill="#d94f2b">C</text>
+      <line x1="90" y1="171" x2="90" y2="189" stroke="#d94f2b" stroke-width="1.5" marker-end="url(#arrow-red)"/>
+      <circle cx="90" cy="205" r="16" fill="white" stroke="#d94f2b" stroke-width="1.5"/>
+      <text x="90" y="209" text-anchor="middle" font-family="Fira Code" font-size="10" fill="#d94f2b">D</text>
+      <line x1="90" y1="221" x2="90" y2="239" stroke="#d94f2b" stroke-width="1.5" marker-end="url(#arrow-red)"/>
+      <circle cx="90" cy="255" r="16" fill="#d94f2b" stroke="#d94f2b" stroke-width="1.5"/>
+      <text x="90" y="259" text-anchor="middle" font-family="Fira Code" font-size="10" fill="white">ROOT</text>
+
+      <!-- Divider -->
+      <line x1="195" y1="10" x2="195" y2="280" stroke="#e0d8cc" stroke-width="1"/>
+
+      <!-- AFTER label -->
+      <text x="305" y="18" text-anchor="middle" font-family="Fira Code" font-size="10" fill="#7a6e62" letter-spacing="0.15em">AFTER</text>
+      <text x="305" y="30" text-anchor="middle" font-family="DM Sans" font-size="9" fill="#3d7a52">1 hop to root</text>
+
+      <!-- After tree: star (path compressed) -->
+      <circle cx="305" cy="155" r="18" fill="#3d7a52" stroke="#3d7a52" stroke-width="1.5"/>
+      <text x="305" y="159" text-anchor="middle" font-family="Fira Code" font-size="9" fill="white">ROOT</text>
+
+      <!-- A -->
+      <circle cx="240" cy="75"  r="14" fill="white" stroke="#3d7a52" stroke-width="1.5"/>
+      <text x="240" y="79" text-anchor="middle" font-family="Fira Code" font-size="10" fill="#3d7a52">A</text>
+      <line x1="249" y1="86"   x2="293" y2="140" stroke="#3d7a52" stroke-width="1.2" marker-end="url(#arrow-green)"/>
+
+      <!-- B -->
+      <circle cx="305" cy="65"  r="14" fill="white" stroke="#3d7a52" stroke-width="1.5"/>
+      <text x="305" y="69" text-anchor="middle" font-family="Fira Code" font-size="10" fill="#3d7a52">B</text>
+      <line x1="305" y1="79"   x2="305" y2="135" stroke="#3d7a52" stroke-width="1.2" marker-end="url(#arrow-green)"/>
+
+      <!-- C -->
+      <circle cx="370" cy="75"  r="14" fill="white" stroke="#3d7a52" stroke-width="1.5"/>
+      <text x="370" y="79" text-anchor="middle" font-family="Fira Code" font-size="10" fill="#3d7a52">C</text>
+      <line x1="361" y1="86"   x2="318" y2="140" stroke="#3d7a52" stroke-width="1.2" marker-end="url(#arrow-green)"/>
+
+      <!-- D -->
+      <circle cx="240" cy="230" r="14" fill="white" stroke="#3d7a52" stroke-width="1.5"/>
+      <text x="240" y="234" text-anchor="middle" font-family="Fira Code" font-size="10" fill="#3d7a52">D</text>
+      <line x1="253" y1="222"  x2="291" y2="173" stroke="#3d7a52" stroke-width="1.2" marker-end="url(#arrow-green)"/>
+
+      <!-- Arrow markers -->
+      <defs>
+        <marker id="arrow-red"   markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="#d94f2b"/>
+        </marker>
+        <marker id="arrow-green" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="#3d7a52"/>
+        </marker>
+      </defs>
+    </svg>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     SLIDE 4 — HASH TABLE
+═══════════════════════════════════════════════════ -->
+<div class="slide s-content" data-index="4">
+  <div class="col-text">
+    <div class="slide-tag">// Slide 04 · Hash Table Resizing</div>
+    <h2>The <em>Library</em><br>Reorganization</h2>
+
+    <div class="analogy-box">
+      <div class="alabel">📚 Analogy — Filing Cabinet</div>
+      <p>A librarian files books into drawers. When a drawer gets <strong>too crowded</strong> (load factor &gt; 0.75), she buys a bigger cabinet and re-files everything. This is expensive — but it happens <strong>logarithmically rarely</strong>. Each book's "average filing cost" stays <strong>O(1)</strong> over time.</p>
+    </div>
+
+    <div class="def-box">
+      <div class="dlabel">📐 Load Factor &amp; Rehashing</div>
+      <p>When <code>size / capacity &gt; 0.75</code>, the table doubles and rehashes all keys. Cost of rehashing n items = O(n). But between rehashes you do n cheap O(1) inserts. Total cost over n ops: <code>O(n)</code>, so amortized = <strong>O(1) per insert</strong>. Lookups stay O(1) expected.</p>
+    </div>
+
+    <div class="app-box">
+      <div class="aplabel">🌍 Real-World Use</div>
+      <p><strong>Python dict</strong> (resizes at 2/3 load), <strong>Java HashMap</strong> (0.75 load factor), <strong>Redis</strong> in-memory store, database index hash tables, and <strong>compiler symbol tables</strong> all rely on amortized O(1) hash table operations.</p>
+    </div>
+  </div>
+
+  <div class="col-visual">
+    <div class="vis-label">// Hash table load factor — watch the rehash</div>
+    <div style="width:100%;max-width:430px">
+      <div style="background:white;border:1.5px solid var(--border);border-radius:8px;padding:1rem;margin-bottom:1rem">
+        <div style="font-family:'Fira Code',monospace;font-size:0.6rem;color:var(--ink-dim);margin-bottom:0.6rem;letter-spacing:0.15em">HASH TABLE BUCKETS</div>
+        <div id="hashVis" style="display:grid;gap:4px"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-bottom:0.8rem;font-family:'Fira Code',monospace;font-size:0.7rem">
+        <span>Items: <span id="hashSize" style="color:var(--coral);font-weight:500">0</span></span>
+        <span>Buckets: <span id="hashCap" style="color:var(--blue)">8</span></span>
+        <span>Load: <span id="hashLoad" style="color:var(--amber)">0.00</span></span>
+        <span>Rehashes: <span id="hashRehash" style="color:var(--sage)">0</span></span>
+      </div>
+      <!-- Load factor bar -->
+      <div style="height:10px;background:#f0ebe3;border-radius:5px;overflow:hidden;margin-bottom:1rem;border:1px solid var(--border)">
+        <div id="loadBar" style="height:100%;width:0%;background:var(--sage);border-radius:5px;transition:width 0.4s,background 0.3s"></div>
+      </div>
+      <div style="display:flex;gap:0.75rem;justify-content:center">
+        <button onclick="hashInsert()" style="font-family:'Fira Code',monospace;font-size:0.72rem;padding:0.55rem 1.4rem;background:var(--blue);color:white;border:none;border-radius:4px;cursor:pointer;letter-spacing:0.1em">+ INSERT</button>
+        <button onclick="resetHash()" style="font-family:'Fira Code',monospace;font-size:0.72rem;padding:0.55rem 1.4rem;background:var(--ink);color:white;border:none;border-radius:4px;cursor:pointer;letter-spacing:0.1em">RESET</button>
+      </div>
+      <div id="hashMsg" style="margin-top:0.8rem;text-align:center;font-family:'Fira Code',monospace;font-size:0.65rem;color:var(--ink-dim)">Click INSERT to add keys →</div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     SLIDE 5 — SUMMARY
+═══════════════════════════════════════════════════ -->
+<div class="slide s-summary" data-index="5">
+  <div class="slide-tag" style="margin-bottom:0.5rem;text-align:center">// Summary · Amortized Analysis</div>
+  <h2>The Cost is Always<br><em>Spread, Never Wasted</em></h2>
+  <p class="sub">Every expensive operation you saw was "pre-paid" by all the cheap ones before it.</p>
+
+  <div class="cards-grid">
+    <div class="sum-card c1">
+      <div class="cn">01 · Core Idea</div>
+      <h3>Amortized Analysis</h3>
+      <p>Evaluate <em>total</em> cost across n operations, then divide. One O(n) spike among O(1) ops still gives O(1) amortized.</p>
+      <span class="sc-tag">Aggregate / Accounting / Potential</span>
+    </div>
+    <div class="sum-card c2">
+      <div class="cn">02 · Data Structure</div>
+      <h3>Dynamic Array</h3>
+      <p>Doubles capacity when full. Each push() is O(1) amortized. Used by Python list, Java ArrayList, C++ vector.</p>
+      <span class="sc-tag">O(1) amortized append</span>
+    </div>
+    <div class="sum-card c3">
+      <div class="cn">03 · Data Structure</div>
+      <h3>Union-Find</h3>
+      <p>Path compression + union by rank. Nearly O(1) amortized per op. Powers Kruskal's MST and type inference.</p>
+      <span class="sc-tag">O(α(n)) amortized</span>
+    </div>
+    <div class="sum-card c4">
+      <div class="cn">04 · Data Structure</div>
+      <h3>Hash Table</h3>
+      <p>Rehashes at 75% load. O(1) amortized insert. Powers Python dict, Java HashMap, Redis, every database index.</p>
+      <span class="sc-tag">O(1) amortized insert</span>
+    </div>
+    <div class="sum-card c5">
+      <div class="cn">05 · Key Insight</div>
+      <h3>The Banker's Trick</h3>
+      <p>Cheap ops "bank" credit. The rare expensive op spends it. The total bill always stays linear — no surprises.</p>
+      <span class="sc-tag">Accounting method</span>
+    </div>
+    <div class="sum-card" style="background:var(--coral);border-color:var(--coral)">
+      <div class="cn" style="color:rgba(255,255,255,0.7)">Takeaway</div>
+      <h3 style="color:white">Worst case ≠ Typical case</h3>
+      <p style="color:rgba(255,255,255,0.85)">Amortized analysis gives a far more honest picture of real-world performance than isolated worst-case bounds.</p>
+      <span class="sc-tag" style="border-color:rgba(255,255,255,0.3);color:rgba(255,255,255,0.7)">The whole point</span>
+    </div>
+  </div>
+</div>
+
+</div><!-- /deck -->
+
+<nav class="nav">
+  <button class="nav-btn" id="prevBtn" onclick="goTo(current-1)" disabled>← PREV</button>
+  <div class="nav-dots" id="dots"></div>
+  <button class="nav-btn" id="nextBtn" onclick="goTo(current+1)">NEXT →</button>
+</nav>
+
+<script>
+// ── NAVIGATION ──────────────────────────────
+const slides = document.querySelectorAll('.slide');
+const total  = slides.length;
+let current  = 0;
+
+const dotsCont = document.getElementById('dots');
+for (let i = 0; i < total; i++) {
+  const d = document.createElement('div');
+  d.className = 'nav-dot' + (i === 0 ? ' active' : '');
+  d.onclick = () => goTo(i);
+  dotsCont.appendChild(d);
+}
+
+function goTo(n) {
+  if (n < 0 || n >= total) return;
+  slides[current].classList.add('exit');
+  slides[current].classList.remove('active');
+  setTimeout(() => slides[current].classList.remove('exit'), 400);
+  current = n;
+  slides[current].classList.add('active');
+  document.querySelectorAll('.nav-dot').forEach((d,i) => d.classList.toggle('active', i===current));
+  document.getElementById('counter').textContent = String(current+1).padStart(2,'0') + ' / ' + String(total).padStart(2,'0');
+  document.getElementById('prevBtn').disabled = current === 0;
+  document.getElementById('nextBtn').disabled = current === total-1;
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key==='ArrowRight'||e.key===' ') goTo(current+1);
+  if (e.key==='ArrowLeft') goTo(current-1);
+});
+let tx=0;
+document.addEventListener('touchstart', e => tx=e.touches[0].clientX, {passive:true});
+document.addEventListener('touchend', e => { const dx=e.changedTouches[0].clientX-tx; if(Math.abs(dx)>50) goTo(current+(dx<0?1:-1)); });
+
+// ── DYNAMIC ARRAY DEMO ───────────────────────
+let arr=[], arrCap=4, totalCopies=0, costHistory=[];
+
+function renderArray() {
+  const vis = document.getElementById('arrayVis');
+  vis.innerHTML = '';
+  const cellW = Math.max(20, Math.min(36, (vis.offsetWidth - arrCap*4) / arrCap));
+  for (let i=0; i<arrCap; i++) {
+    const d = document.createElement('div');
+    d.style.cssText = `width:${cellW}px;height:40px;border:1.5px solid;border-radius:4px;display:flex;align-items:center;justify-content:center;font-family:'Fira Code',monospace;font-size:0.7rem;transition:all 0.3s;`;
+    if (i < arr.length) {
+      d.style.background = '#fdeae4'; d.style.borderColor = '#d94f2b'; d.style.color = '#d94f2b';
+      d.textContent = arr[i];
+    } else {
+      d.style.background = 'white'; d.style.borderColor = '#e0d8cc'; d.style.color = '#e0d8cc';
+      d.textContent = '—';
+    }
+    vis.appendChild(d);
+  }
+  document.getElementById('arrSize').textContent  = arr.length;
+  document.getElementById('arrCap').textContent   = arrCap;
+  document.getElementById('arrCopies').textContent = totalCopies;
+
+  // cost bars
+  const cb = document.getElementById('costBars');
+  cb.innerHTML = '';
+  const maxCost = Math.max(...costHistory, 1);
+  costHistory.forEach((c,i) => {
+    const b = document.createElement('div');
+    const pct = (c / maxCost) * 55;
+    b.style.cssText = `width:16px;height:${pct+5}px;border-radius:3px 3px 0 0;background:${c>1?'#d94f2b':'#3d7a52'};transition:height 0.4s;flex-shrink:0;`;
+    b.title = `Op ${i+1}: cost ${c}`;
+    cb.appendChild(b);
+  });
+}
+
+function pushItem() {
+  let cost = 1;
+  if (arr.length === arrCap) {
+    cost = arrCap + 1; // copy all + insert
+    arrCap *= 2;
+    totalCopies++;
+    document.getElementById('arrMsg').textContent = `🚚 Truck full! Doubled to capacity ${arrCap}. Copied ${arr.length} items.`;
+    document.getElementById('arrMsg').style.color = '#d94f2b';
+  } else {
+    document.getElementById('arrMsg').textContent = `✅ Inserted at index ${arr.length}. Cost: O(1).`;
+    document.getElementById('arrMsg').style.color = '#3d7a52';
+  }
+  arr.push(arr.length + 1);
+  costHistory.push(cost);
+  if (costHistory.length > 22) costHistory.shift();
+  renderArray();
+}
+
+function resetArray() {
+  arr=[]; arrCap=4; totalCopies=0; costHistory=[];
+  document.getElementById('arrMsg').textContent = 'Click PUSH to add elements →';
+  document.getElementById('arrMsg').style.color = 'var(--ink-dim)';
+  renderArray();
+}
+
+// ── HASH TABLE DEMO ──────────────────────────
+let hashItems = [], hashCapacity = 8, hashRehashes = 0;
+const COLORS = ['#d94f2b','#2563a8','#3d7a52','#b8880a','#9b59b6','#e67e22','#1abc9c','#e74c3c'];
+
+function renderHash() {
+  const vis = document.getElementById('hashVis');
+  const cols = Math.min(hashCapacity, 8);
+  vis.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  vis.innerHTML = '';
+  
+  // build bucket contents
+  const buckets = Array.from({length: hashCapacity}, () => []);
+  hashItems.forEach((item, idx) => {
+    const b = item % hashCapacity;
+    buckets[b].push(idx);
+  });
+
+  for (let i=0; i<hashCapacity; i++) {
+    const cell = document.createElement('div');
+    cell.style.cssText = `border:1px solid var(--border);border-radius:4px;padding:4px 2px;min-height:36px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-family:'Fira Code',monospace;font-size:0.55rem;`;
+    const label = document.createElement('div');
+    label.style.cssText = 'color:var(--ink-dim);font-size:0.5rem;margin-bottom:2px;';
+    label.textContent = i;
+    cell.appendChild(label);
+    buckets[i].forEach(itemIdx => {
+      const dot = document.createElement('div');
+      dot.style.cssText = `width:8px;height:8px;border-radius:50%;background:${COLORS[itemIdx%COLORS.length]};`;
+      cell.appendChild(dot);
+    });
+    vis.appendChild(cell);
+  }
+
+  const load = hashItems.length / hashCapacity;
+  document.getElementById('hashSize').textContent  = hashItems.length;
+  document.getElementById('hashCap').textContent   = hashCapacity;
+  document.getElementById('hashLoad').textContent  = load.toFixed(2);
+  document.getElementById('hashRehash').textContent = hashRehashes;
+
+  const pct = Math.min(load * 100, 100);
+  const bar = document.getElementById('loadBar');
+  bar.style.width = pct + '%';
+  bar.style.background = load > 0.75 ? '#d94f2b' : load > 0.5 ? '#b8880a' : '#3d7a52';
+}
+
+function hashInsert() {
+  const key = Math.floor(Math.random() * 1000);
+  hashItems.push(key);
+  const load = hashItems.length / hashCapacity;
+  if (load > 0.75) {
+    const old = hashCapacity;
+    hashCapacity *= 2;
+    hashRehashes++;
+    document.getElementById('hashMsg').textContent = `📦 Rehash! Load exceeded 0.75. Buckets: ${old} → ${hashCapacity}`;
+    document.getElementById('hashMsg').style.color = '#d94f2b';
+  } else {
+    document.getElementById('hashMsg').textContent = `✅ Key ${key} inserted. Load factor: ${(hashItems.length/hashCapacity).toFixed(2)}`;
+    document.getElementById('hashMsg').style.color = '#3d7a52';
+  }
+  renderHash();
+}
+
+function resetHash() {
+  hashItems=[]; hashCapacity=8; hashRehashes=0;
+  document.getElementById('hashMsg').textContent = 'Click INSERT to add keys →';
+  document.getElementById('hashMsg').style.color = 'var(--ink-dim)';
+  renderHash();
+}
+
+// Init
+renderArray();
+renderHash();
+</script>
+</body>
+</html>
